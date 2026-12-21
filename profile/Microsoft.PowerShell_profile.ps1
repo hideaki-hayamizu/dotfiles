@@ -1,6 +1,8 @@
 Set-PSReadLineOption -HistorySaveStyle SaveNothing
 
-(&mise activate pwsh) | Out-String | Invoke-Expression
+if (Get-Command mise -ErrorAction SilentlyContinue) {
+    (&mise activate pwsh) | Out-String | Invoke-Expression
+}
 
 # yazi uses file.exe bundled with Git for Windows
 $fileExe = "$env:ProgramFiles\Git\usr\bin\file.exe"
@@ -27,4 +29,6 @@ foreach ($name in $completions.Keys) {
     }
 }
 
-Invoke-Expression (& { (zoxide init powershell | Out-String) })
+if (Get-Command zoxide -ErrorAction SilentlyContinue) {
+    Invoke-Expression (& { (zoxide init powershell | Out-String) })
+}
