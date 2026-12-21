@@ -270,6 +270,19 @@ function Set-MsvcEnv {
     Write-Host "MSVC: $((Get-Command cl.exe).Source)" -ForegroundColor Green
 }
 
+# Move old data to the new XDG location; never overwrite
+function Move-IfNeeded {
+    param([Parameter(Mandatory)][string]$Old, [Parameter(Mandatory)][string]$New)
+    if (-not (Test-Path -LiteralPath $Old)) { return }
+    if (Test-Path -LiteralPath $New) { Write-Warning "Not moved (both exist): $Old / $New"; return }
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path $New) | Out-Null
+        Move-Item -LiteralPath $Old -Destination $New
+        Write-Host "Moved: $Old -> $New" -ForegroundColor Yellow
+    }
+    catch { Write-Warning "Move failed: $Old ($($_.Exception.Message))" }
+}
+
 function Get-MiseMissing {
     $json = mise ls --missing --json | Out-String
     if ($LASTEXITCODE -ne 0 -or -not $json.Trim()) { throw "Could not list missing mise tools." }
@@ -507,6 +520,14 @@ Set-UserEnv NPM_CONFIG_CACHE      "$env:XDG_CACHE_HOME\npm"
 # rustup, cargo
 Set-UserEnv CARGO_HOME  "$env:XDG_DATA_HOME\cargo"
 Set-UserEnv RUSTUP_HOME "$env:XDG_DATA_HOME\rustup"
+
+Move-IfNeeded "$env:APPDATA\GitHub CLI" "$env:XDG_CONFIG_HOME\gh"
+Move-IfNeeded "$env:LOCALAPPDATA\GitHub CLI\extensions" "$env:XDG_DATA_HOME\gh\extensions"
+Move-IfNeeded "$HOME\.npmrc" $env:NPM_CONFIG_USERCONFIG
+Move-IfNeeded "$env:LOCALAPPDATA\nvim-data" "$env:XDG_DATA_HOME\nvim-data"
+foreach ($d in "shada", "undo", "view", "swap") {
+    Move-IfNeeded "$env:XDG_DATA_HOME\nvim-data\$d" "$env:XDG_STATE_HOME\nvim-data\$d"
+}
 
 $oldDb = "$env:LOCALAPPDATA\zoxide\db.zo"
 $newDb = "$env:_ZO_DATA_DIR\db.zo"
