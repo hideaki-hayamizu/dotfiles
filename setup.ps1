@@ -223,7 +223,8 @@ function Install-BuildTools {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     $path = $null
     if (Test-Path $vswhere) {
-        $path = & $vswhere -products Microsoft.VisualStudio.Product.BuildTools -version "[18.0,19.0)" -property installationPath
+        # First line only: more than one instance would break the quoted argument below
+        $path = & $vswhere -products Microsoft.VisualStudio.Product.BuildTools -version "[18.0,19.0)" -property installationPath | Select-Object -First 1
     }
     if ($path) {
         # Already installed: apply .vsconfig
@@ -369,8 +370,13 @@ function Install-Font {
 
         foreach ($font in Get-ChildItem $tmp -Recurse -Filter "Moralerspace*-*.ttf") {
             $dest = Join-Path $dir $font.Name
-            Copy-Item $font.FullName $dest -Force
-            New-ItemProperty -Path $key -Name "$($font.BaseName) (TrueType)" -Value $dest -PropertyType String -Force | Out-Null
+            # Leave installed fonts alone (they may be in use); copy only what is missing
+            if (Test-Path -LiteralPath $dest) { continue }
+            try {
+                Copy-Item $font.FullName $dest -Force
+                New-ItemProperty -Path $key -Name "$($font.BaseName) (TrueType)" -Value $dest -PropertyType String -Force | Out-Null
+            }
+            catch { Write-Warning "Font skipped: $($font.Name) ($($_.Exception.Message))" }
         }
         Write-Host "Installed Moralerspace fonts." -ForegroundColor Green
     }
@@ -447,7 +453,15 @@ function Install-NvimPythonEnv {
         if (-not (Test-MiseCommand uv)) { throw "uv is not available" }
         $venv = "$HOME\.venvs\nvim"
         $python = "$venv\Scripts\python.exe"
-        if (-not (Test-Path $python)) {
+
+        # python.exe can exist while its base Python is gone: run it to check, and rebuild if broken
+        $healthy = $false
+        if (Test-Path $python) {
+            & $python -c "pass" 2>$null
+            $healthy = ($LASTEXITCODE -eq 0)
+        }
+        if (-not $healthy) {
+            if (Test-Path $venv) { Remove-Item $venv -Recurse -Force }
             mise exec -- uv venv $venv
             if ($LASTEXITCODE -ne 0) { throw "uv venv failed (exit code $LASTEXITCODE)" }
         }
@@ -492,7 +506,7 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
     exit
 }
 
-# From here on: elevated PowerShell 7
+# From here on: elevated PowerShell 7 (everything else, MSVC included, is installed here)
 Write-Host "Running in PowerShell $($PSVersionTable.PSVersion)" -ForegroundColor Cyan
 
 # Keep a log of everything shown here, to share when something fails
@@ -545,20 +559,26 @@ catch {
     if ($_.FullyQualifiedErrorId -notlike "ExecutionPolicyOverride*") { throw }
 }
 
-# winget packages, WezTerm nightly, MSVC
+# winget packages
 $hadMise = [bool](Get-Command mise -ErrorAction SilentlyContinue)
 foreach ($package in $WingetPackages) { Install-WingetPackage @package }
+Update-Path
+
+# Restart the shell once after installing mise, then continue in the new window.
+# Done before WezTerm / MSVC so that those are installed only once, in the final session.
+if (-not $hadMise -and -not $Restarted) {
+    Write-Host "Restarting PowerShell to load mise" -ForegroundColor Cyan
+    # Release the log file so that the new window can append to it
+    try { Stop-Transcript | Out-Null } catch {}
+    Start-Process (Join-Path $PSHOME "pwsh.exe") -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Restarted"
+    exit
+}
+
+# WezTerm nightly, MSVC
 Install-WezTerm
 Install-BuildTools
 Update-Path
 Ensure-PhpOnPath
-
-# Restart the shell once after installing mise, then continue in the new window
-if (-not $hadMise -and -not $Restarted) {
-    Write-Host "Restarting PowerShell to load mise" -ForegroundColor Cyan
-    Start-Process (Join-Path $PSHOME "pwsh.exe") -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Restarted"
-    exit
-}
 
 # Symlinks
 foreach ($link in @(Get-Links)) {
