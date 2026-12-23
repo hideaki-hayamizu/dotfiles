@@ -1,7 +1,7 @@
 Set-PSReadLineOption -HistorySaveStyle SaveNothing
 
 if (Get-Command mise -ErrorAction SilentlyContinue) {
-    (&mise activate pwsh) | Out-String | Invoke-Expression
+    (&mise activate pwsh --shims) | Out-String | Invoke-Expression
 }
 
 # yazi uses file.exe bundled with Git for Windows
